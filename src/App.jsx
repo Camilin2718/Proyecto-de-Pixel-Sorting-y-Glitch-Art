@@ -21,6 +21,7 @@ export default function App() {
   const [isDragOver, setIsDragOver] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -66,10 +67,15 @@ export default function App() {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!offCtx || !ctx) return;
 
-    offCtx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const imgData = offCtx.getImageData(0, 0, canvas.width, canvas.height);
-    processorRef.current.process(imgData, paramsRef.current);
-    ctx.putImageData(imgData, 0, 0);
+    try {
+      offCtx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imgData = offCtx.getImageData(0, 0, canvas.width, canvas.height);
+      processorRef.current.process(imgData, paramsRef.current);
+      ctx.putImageData(imgData, 0, 0);
+      setErrorMsg((prev) => (prev ? '' : prev));
+    } catch (err) {
+      setErrorMsg(err?.message || 'Error al procesar el frame de video');
+    }
   }, []);
 
   // Animation loop
@@ -100,9 +106,9 @@ export default function App() {
     return () => cancelAnimationFrame(rafId);
   }, [videoLoaded, renderFrame]);
 
-  // Re-render current frame when paused and parameters change
+  // Re-render current frame whenever parameters change
   useEffect(() => {
-    if (videoLoaded && videoRef.current?.paused) {
+    if (videoLoaded) {
       renderFrame();
     }
   }, [params, videoLoaded, renderFrame]);
@@ -328,8 +334,15 @@ export default function App() {
               style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' }}
               onLoadedMetadata={handleLoadedMetadata}
               onLoadedData={renderFrame}
+              onSeeked={renderFrame}
               onTimeUpdate={() => setCurrentTime(videoRef.current?.currentTime || 0)}
             />
+
+            {errorMsg && (
+              <div className="rec-indicator" style={{ top: 'auto', bottom: 14 }}>
+                ⚠️ {errorMsg}
+              </div>
+            )}
 
             {!videoLoaded && (
               <div className="empty-state">
