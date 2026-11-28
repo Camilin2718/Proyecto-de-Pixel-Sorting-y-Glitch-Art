@@ -33,7 +33,7 @@ export default function App() {
 
   paramsRef.current = params;
 
-  if (!processorRef.current) {
+  if (!processorRef.current || typeof processorRef.current.applyColorPalette !== 'function') {
     processorRef.current = new PixelProcessor();
   }
   if (!offCanvasRef.current && typeof document !== 'undefined') {
