@@ -325,8 +325,9 @@ export default function App() {
               playsInline
               loop
               crossOrigin="anonymous"
-              hidden
+              style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' }}
               onLoadedMetadata={handleLoadedMetadata}
+              onLoadedData={renderFrame}
               onTimeUpdate={() => setCurrentTime(videoRef.current?.currentTime || 0)}
             />
 

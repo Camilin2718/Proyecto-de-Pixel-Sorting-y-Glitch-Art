@@ -1,4 +1,4 @@
-import { COLOR_PALETTES } from '../constants/presets';
+import { COLOR_PALETTES } from '../constants/presets.js';
 
 function hexToRgb(hex) {
   const clean = hex.replace('#', '');
