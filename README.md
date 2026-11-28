@@ -1,6 +1,6 @@
 # GLITCH // SORT — Estudio Visual de Video
 
-Aplicación web local para aplicar **Pixel Sorting** y **Glitch Art** en tiempo real sobre tus propios videos directamente desde el navegador, sin subir archivos a ningún servidor.
+Aplicación web en **React + Vite + pnpm** para aplicar **Pixel Sorting** y **Glitch Art** en tiempo real sobre tus propios videos directamente desde el navegador, sin subir archivos a ningún servidor.
 
 ## Características
 
@@ -18,14 +18,21 @@ Aplicación web local para aplicar **Pixel Sorting** y **Glitch Art** en tiempo 
   - Captura de cuadro actual en **PNG**.
   - Grabación del resultado en tiempo real en formato **WebM**.
 
-## Uso
+## Instalación y Uso
 
-1. Clona o descarga este repositorio.
-2. Abre `index.html` en tu navegador (Chrome o Edge recomendados).
-3. Carga un video y ajusta los parámetros en vivo.
+```bash
+pnpm install
+pnpm dev
+```
+
+Para generar el build de producción:
+
+```bash
+pnpm build
+```
 
 ## Tecnologías
 
+- React 19 + Vite
 - HTML5 Canvas 2D + Typed Arrays (`Uint32Array`, `Uint8ClampedArray`)
-- JavaScript Vanilla (ordenamiento *Counting Sort* $O(n)$ por segmento para mantener fluidez)
-- CSS3
+- Ordenamiento *Counting Sort* $O(n)$ por segmento para mantener fluidez en tiempo real
