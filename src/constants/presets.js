@@ -1,5 +1,84 @@
+export const COLOR_PALETTES = {
+  none: {
+    label: 'Natural',
+    stops: null,
+    swatch: 'linear-gradient(135deg, #444 0%, #999 100%)',
+  },
+  yellow: {
+    label: 'Amarillo',
+    stops: [
+      [18, 12, 0],
+      [230, 175, 0],
+      [255, 244, 150],
+    ],
+    swatch: 'linear-gradient(135deg, #2b1d00 0%, #ffd60a 65%, #fff5a8 100%)',
+  },
+  pink: {
+    label: 'Rosado',
+    stops: [
+      [28, 4, 24],
+      [255, 62, 150],
+      [255, 200, 230],
+    ],
+    swatch: 'linear-gradient(135deg, #2b0622 0%, #ff3e96 65%, #ffc8e6 100%)',
+  },
+  cyber: {
+    label: 'Cyber',
+    stops: [
+      [12, 16, 44],
+      [255, 46, 147],
+      [0, 240, 181],
+    ],
+    swatch: 'linear-gradient(135deg, #0c102c 0%, #ff2e93 50%, #00f0b5 100%)',
+  },
+  sunset: {
+    label: 'Atardecer',
+    stops: [
+      [27, 11, 46],
+      [255, 84, 84],
+      [255, 204, 41],
+    ],
+    swatch: 'linear-gradient(135deg, #1b0b2e 0%, #ff5454 55%, #ffcc29 100%)',
+  },
+  emerald: {
+    label: 'Matrix',
+    stops: [
+      [3, 18, 9],
+      [0, 210, 106],
+      [180, 255, 210],
+    ],
+    swatch: 'linear-gradient(135deg, #031209 0%, #00d26a 65%, #b4ffd2 100%)',
+  },
+  cobalt: {
+    label: 'Cobalto',
+    stops: [
+      [5, 13, 38],
+      [48, 130, 255],
+      [195, 228, 255],
+    ],
+    swatch: 'linear-gradient(135deg, #050d26 0%, #3082ff 65%, #c3e4ff 100%)',
+  },
+  crimson: {
+    label: 'Rojo',
+    stops: [
+      [24, 3, 8],
+      [245, 28, 64],
+      [255, 175, 185],
+    ],
+    swatch: 'linear-gradient(135deg, #180308 0%, #f51c40 65%, #ffafb9 100%)',
+  },
+  custom: {
+    label: 'Libre',
+    stops: 'custom',
+    swatch: 'conic-gradient(from 0deg, #ff3e96, #ffd60a, #00f0b5, #3082ff, #ff3e96)',
+  },
+};
+
 export const DEFAULT_PARAMS = {
   scale: 65,
+  colorPalette: 'none',
+  customColor: '#ffd60a',
+  colorIntensity: 85,
   sortEnabled: true,
   sortDir: 'vertical',
   sortMode: 'brightness',
@@ -20,6 +99,7 @@ export const PRESETS = {
   clean: {
     label: 'Original',
     params: {
+      colorPalette: 'none',
       sortEnabled: false,
       glitchEnabled: false,
       rgbSplit: 0,
@@ -52,6 +132,8 @@ export const PRESETS = {
   cyberpunk: {
     label: 'Cyberpunk',
     params: {
+      colorPalette: 'cyber',
+      colorIntensity: 80,
       sortEnabled: true,
       sortDir: 'horizontal',
       sortMode: 'saturation',
@@ -90,6 +172,8 @@ export const PRESETS = {
   acid: {
     label: 'Neon Acid',
     params: {
+      colorPalette: 'pink',
+      colorIntensity: 75,
       sortEnabled: true,
       sortDir: 'vertical',
       sortMode: 'hue',
@@ -107,8 +191,10 @@ export const PRESETS = {
     },
   },
   monosort: {
-    label: 'Mono Sort',
+    label: 'Solar Sort',
     params: {
+      colorPalette: 'yellow',
+      colorIntensity: 90,
       sortEnabled: true,
       sortDir: 'vertical',
       sortMode: 'brightness',

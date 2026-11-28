@@ -1,6 +1,14 @@
+import { COLOR_PALETTES } from '../constants/presets';
+
+function hexToRgb(hex) {
+  const clean = hex.replace('#', '');
+  const num = parseInt(clean, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
 /**
- * Reusable buffer engine for real-time Pixel Sorting (O(n) counting sort)
- * and Glitch Art effects on ImageData.
+ * Reusable buffer engine for real-time Pixel Sorting (O(n) counting sort),
+ * Duotone/Color Palette LUT grading, and Glitch Art effects on ImageData.
  */
 export class PixelProcessor {
   constructor() {
@@ -12,6 +20,78 @@ export class PixelProcessor {
     this.origBuffer = new Uint8ClampedArray(0);
     this.workBuffer = new Uint8ClampedArray(0);
     this.counts = new Int32Array(256);
+    this.colorLut = new Uint8Array(256 * 3);
+    this.lastPaletteKey = '';
+  }
+
+  buildColorLut(paletteId, customHex) {
+    const cacheKey = paletteId === 'custom' ? `custom:${customHex}` : paletteId;
+    if (this.lastPaletteKey === cacheKey) return;
+    this.lastPaletteKey = cacheKey;
+
+    const palette = COLOR_PALETTES[paletteId];
+    if (!palette || !palette.stops) return;
+
+    let stops;
+    if (palette.stops === 'custom') {
+      const [r, g, b] = hexToRgb(customHex || '#ffd60a');
+      stops = [
+        [Math.round(r * 0.08), Math.round(g * 0.08), Math.round(b * 0.08)],
+        [r, g, b],
+        [
+          Math.min(255, Math.round(r + (255 - r) * 0.65)),
+          Math.min(255, Math.round(g + (255 - g) * 0.65)),
+          Math.min(255, Math.round(b + (255 - b) * 0.65)),
+        ],
+      ];
+    } else {
+      stops = palette.stops;
+    }
+
+    const segments = stops.length - 1;
+    for (let i = 0; i < 256; i++) {
+      const t = i / 255;
+      const scaled = t * segments;
+      const idx = Math.min(segments - 1, Math.floor(scaled));
+      const localT = scaled - idx;
+      const c0 = stops[idx];
+      const c1 = stops[idx + 1];
+
+      const outIdx = i * 3;
+      this.colorLut[outIdx] = Math.round(c0[0] + (c1[0] - c0[0]) * localT);
+      this.colorLut[outIdx + 1] = Math.round(c0[1] + (c1[1] - c0[1]) * localT);
+      this.colorLut[outIdx + 2] = Math.round(c0[2] + (c1[2] - c0[2]) * localT);
+    }
+  }
+
+  applyColorPalette(data, params) {
+    if (!params.colorPalette || params.colorPalette === 'none' || params.colorIntensity <= 0) {
+      return;
+    }
+
+    this.buildColorLut(params.colorPalette, params.customColor);
+    const mix = params.colorIntensity / 100;
+    const invMix = 1 - mix;
+    const lut = this.colorLut;
+    const len = data.length;
+
+    for (let i = 0; i < len; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const lum = (77 * r + 150 * g + 29 * b) >> 8;
+      const lutIdx = lum * 3;
+
+      if (mix >= 0.999) {
+        data[i] = lut[lutIdx];
+        data[i + 1] = lut[lutIdx + 1];
+        data[i + 2] = lut[lutIdx + 2];
+      } else {
+        data[i] = r * invMix + lut[lutIdx] * mix;
+        data[i + 1] = g * invMix + lut[lutIdx + 1] * mix;
+        data[i + 2] = b * invMix + lut[lutIdx + 2] * mix;
+      }
+    }
   }
 
   resize(width, height) {
@@ -281,6 +361,7 @@ export class PixelProcessor {
     if (params.sortEnabled) {
       this.applyPixelSorting(data, width, height, params);
     }
+    this.applyColorPalette(data, params);
     if (params.glitchEnabled) {
       this.applyGlitchEffects(data, width, height, params);
     }

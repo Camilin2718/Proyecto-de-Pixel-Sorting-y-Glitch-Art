@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_PARAMS, PRESETS } from './constants/presets';
+import { COLOR_PALETTES, DEFAULT_PARAMS, PRESETS } from './constants/presets';
 import { PixelProcessor } from './utils/pixelProcessor';
 
 function formatTime(sec) {
@@ -411,6 +411,53 @@ export default function App() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="panel-section">
+            <div className="section-header">
+              <h3>Paleta de Color</h3>
+            </div>
+            <div className="palettes-grid">
+              {Object.entries(COLOR_PALETTES).map(([key, palette]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`palette-btn ${params.colorPalette === key ? 'active' : ''}`}
+                  onClick={() => updateParam('colorPalette', key)}
+                >
+                  <span className="palette-swatch" style={{ background: palette.swatch }} />
+                  <span>{palette.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {params.colorPalette === 'custom' && (
+              <div className="control-row custom-color-row">
+                <label htmlFor="customColorPicker">Color personalizado</label>
+                <input
+                  id="customColorPicker"
+                  type="color"
+                  className="color-picker"
+                  value={params.customColor}
+                  onChange={(e) => updateParam('customColor', e.target.value)}
+                />
+              </div>
+            )}
+
+            {params.colorPalette !== 'none' && (
+              <div className="control-row">
+                <label>
+                  Intensidad de Color <span>{params.colorIntensity}%</span>
+                </label>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={params.colorIntensity}
+                  onChange={(e) => updateParam('colorIntensity', Number(e.target.value))}
+                />
+              </div>
+            )}
           </div>
 
           <div className="panel-section">
