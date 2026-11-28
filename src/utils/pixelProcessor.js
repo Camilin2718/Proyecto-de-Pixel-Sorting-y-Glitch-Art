@@ -375,9 +375,14 @@ export class PixelProcessor {
     if (params.sortEnabled) {
       this.applyPixelSorting(data, width, height, params);
     }
-    this.applyColorPalette(data, params);
+    if (params.colorPalette !== 'bw') {
+      this.applyColorPalette(data, params);
+    }
     if (params.glitchEnabled) {
       this.applyGlitchEffects(data, width, height, params);
+    }
+    if (params.colorPalette === 'bw') {
+      this.applyColorPalette(data, params);
     }
   }
 }

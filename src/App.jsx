@@ -131,6 +131,9 @@ export default function App() {
     setActivePreset(null);
     setParams((prev) => {
       const next = { ...prev, [key]: value };
+      if (key === 'colorPalette' && value === 'bw') {
+        next.colorIntensity = 100;
+      }
       paramsRef.current = next;
       return next;
     });
