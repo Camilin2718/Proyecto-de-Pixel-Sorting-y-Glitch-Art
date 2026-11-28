@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { COLOR_PALETTES, DEFAULT_PARAMS, PRESETS } from './constants/presets';
+import { COLOR_PALETTES, PRESETS, createLayer } from './constants/presets';
 import { PixelProcessor } from './utils/pixelProcessor';
+
+const LAYER_TYPE_LABELS = {
+  pixelSort: 'SORT',
+  colorPalette: 'COLOR',
+  bwThreshold: 'B&N',
+  glitch: 'GLITCH',
+};
 
 function formatTime(sec) {
   if (!Number.isFinite(sec)) return '00:00';
@@ -10,8 +17,11 @@ function formatTime(sec) {
 }
 
 export default function App() {
-  const [params, setParams] = useState(DEFAULT_PARAMS);
+  const [scale, setScale] = useState(65);
+  const [layers, setLayers] = useState(() => PRESETS.melting.buildLayers());
+  const [selectedLayerId, setSelectedLayerId] = useState(null);
   const [activePreset, setActivePreset] = useState('melting');
+
   const [videoLoaded, setVideoLoaded] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -27,14 +37,19 @@ export default function App() {
   const canvasRef = useRef(null);
   const offCanvasRef = useRef(null);
   const processorRef = useRef(null);
-  const paramsRef = useRef(params);
+  const layersRef = useRef(layers);
+  const scaleRef = useRef(scale);
   const mediaRecorderRef = useRef(null);
   const recordedChunksRef = useRef([]);
   const videoUrlRef = useRef(null);
 
-  paramsRef.current = params;
+  layersRef.current = layers;
+  scaleRef.current = scale;
 
-  if (!processorRef.current || typeof processorRef.current.applyColorPalette !== 'function') {
+  // Ensure valid selected layer when list changes
+  const selectedLayer = layers.find((l) => l.id === selectedLayerId) || layers[0] || null;
+
+  if (!processorRef.current || typeof processorRef.current.applyColorLut !== 'function') {
     processorRef.current = new PixelProcessor();
   }
   if (!offCanvasRef.current && typeof document !== 'undefined') {
@@ -47,7 +62,7 @@ export default function App() {
     const offCanvas = offCanvasRef.current;
     if (!video || !canvas || !offCanvas || !video.videoWidth || !video.videoHeight) return;
 
-    const factor = paramsRef.current.scale / 100;
+    const factor = scaleRef.current / 100;
     const w = Math.max(160, Math.round(video.videoWidth * factor));
     const h = Math.max(90, Math.round(video.videoHeight * factor));
 
@@ -70,7 +85,7 @@ export default function App() {
     try {
       offCtx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const imgData = offCtx.getImageData(0, 0, canvas.width, canvas.height);
-      processorRef.current.process(imgData, paramsRef.current);
+      processorRef.current.process(imgData, layersRef.current);
       ctx.putImageData(imgData, 0, 0);
       setErrorMsg((prev) => (prev ? '' : prev));
     } catch (err) {
@@ -106,52 +121,108 @@ export default function App() {
     return () => cancelAnimationFrame(rafId);
   }, [videoLoaded, renderFrame]);
 
-  // Re-render current frame whenever parameters change
+  // Re-render current frame whenever layers or scale change
   useEffect(() => {
     if (videoLoaded) {
       renderFrame();
     }
-  }, [params, videoLoaded, renderFrame]);
+  }, [layers, scale, videoLoaded, renderFrame]);
 
-  // Recording timer
   useEffect(() => {
     if (!isRecording) return undefined;
     const id = setInterval(() => setRecSeconds((s) => s + 1), 1000);
     return () => clearInterval(id);
   }, [isRecording]);
 
-  // Cleanup object URL on unmount
   useEffect(() => {
     return () => {
       if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
     };
   }, []);
 
-  const updateParam = (key, value) => {
+  // ---------- Layer Actions (Krita-style) ----------
+  const handleAddLayer = (type) => {
     setActivePreset(null);
-    setParams((prev) => {
-      const next = { ...prev, [key]: value };
-      if (key === 'colorPalette' && value === 'bw') {
-        next.colorIntensity = 100;
-      }
-      paramsRef.current = next;
+    const newLayer = createLayer(type);
+    setLayers((prev) => [newLayer, ...prev]);
+    setSelectedLayerId(newLayer.id);
+  };
+
+  const toggleLayerVisibility = (id) => {
+    setActivePreset(null);
+    setLayers((prev) =>
+      prev.map((l) => (l.id === id ? { ...l, visible: !l.visible } : l))
+    );
+  };
+
+  const toggleLayerLock = (id) => {
+    setLayers((prev) =>
+      prev.map((l) => (l.id === id ? { ...l, locked: !l.locked } : l))
+    );
+  };
+
+  const moveLayer = (id, dir) => {
+    setActivePreset(null);
+    setLayers((prev) => {
+      const idx = prev.findIndex((l) => l.id === id);
+      if (idx === -1 || prev[idx].locked) return prev;
+      const target = idx + dir;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(target, 0, item);
       return next;
     });
-    if (key === 'scale') {
-      setTimeout(() => {
-        syncCanvasSize();
-        if (videoRef.current?.paused) renderFrame();
-      }, 0);
-    }
+  };
+
+  const deleteLayer = (id) => {
+    setActivePreset(null);
+    setLayers((prev) => {
+      const target = prev.find((l) => l.id === id);
+      if (!target || target.locked) return prev;
+      return prev.filter((l) => l.id !== id);
+    });
+  };
+
+  const updateSelectedLayerField = (field, value) => {
+    if (!selectedLayer || selectedLayer.locked) return;
+    setActivePreset(null);
+    setLayers((prev) =>
+      prev.map((l) => (l.id === selectedLayer.id ? { ...l, [field]: value } : l))
+    );
+  };
+
+  const updateSelectedLayerParam = (key, value) => {
+    if (!selectedLayer || selectedLayer.locked) return;
+    setActivePreset(null);
+    setLayers((prev) =>
+      prev.map((l) =>
+        l.id === selectedLayer.id
+          ? { ...l, params: { ...l.params, [key]: value } }
+          : l
+      )
+    );
   };
 
   const handleSelectPreset = (key) => {
     const preset = PRESETS[key];
     if (!preset) return;
     setActivePreset(key);
-    setParams((prev) => ({ ...prev, ...preset.params }));
+    const nextLayers = preset.buildLayers();
+    setLayers(nextLayers);
+    setSelectedLayerId(nextLayers[0]?.id || null);
   };
 
+  const handleScaleChange = (nextScale) => {
+    setScale(nextScale);
+    scaleRef.current = nextScale;
+    setTimeout(() => {
+      syncCanvasSize();
+      if (videoRef.current?.paused) renderFrame();
+    }, 0);
+  };
+
+  // ---------- Video Transport & Export ----------
   const loadVideoFile = (file) => {
     if (!file || !file.type.startsWith('video/')) return;
     if (videoUrlRef.current) URL.revokeObjectURL(videoUrlRef.current);
@@ -279,7 +350,7 @@ export default function App() {
           <h1>
             GLITCH <span className="slash">//</span> SORT
           </h1>
-          <span className="badge">REACT + PNPM</span>
+          <span className="badge">CAPAS STUDIO</span>
         </div>
 
         <div className="topbar-actions">
@@ -341,19 +412,13 @@ export default function App() {
               onTimeUpdate={() => setCurrentTime(videoRef.current?.currentTime || 0)}
             />
 
-            {errorMsg && (
-              <div className="rec-indicator" style={{ top: 'auto', bottom: 14 }}>
-                ⚠️ {errorMsg}
-              </div>
-            )}
-
             {!videoLoaded && (
               <div className="empty-state">
                 <div className="empty-icon">🎞️</div>
                 <h2>Arrastra tu video aquí</h2>
                 <p>
-                  O haz clic en <strong>Cargar Video</strong> arriba. Todo se procesa localmente en
-                  tu navegador.
+                  O haz clic en <strong>Cargar Video</strong> arriba. Combina capas de efectos como en
+                  Krita en tiempo real.
                 </p>
                 <label className="btn btn-primary" htmlFor="videoInput">
                   Seleccionar archivo de video
@@ -364,6 +429,12 @@ export default function App() {
             {isRecording && (
               <div className="rec-indicator">
                 <span className="rec-dot" /> GRABANDO {formatTime(recSeconds)}
+              </div>
+            )}
+
+            {errorMsg && (
+              <div className="rec-indicator" style={{ top: 'auto', bottom: 14 }}>
+                ⚠️ {errorMsg}
               </div>
             )}
           </div>
@@ -405,9 +476,10 @@ export default function App() {
         </section>
 
         <aside className="controls-panel">
+          {/* Presets */}
           <div className="panel-section">
             <div className="section-header">
-              <h3>Presets Rápidos</h3>
+              <h3>Presets de Capas</h3>
               <button
                 type="button"
                 className="link-btn"
@@ -430,268 +502,395 @@ export default function App() {
             </div>
           </div>
 
+          {/* Krita-Style Layers Stack */}
           <div className="panel-section">
             <div className="section-header">
-              <h3>Paleta de Color</h3>
-            </div>
-            <div className="palettes-grid">
-              {Object.entries(COLOR_PALETTES).map(([key, palette]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={`palette-btn ${params.colorPalette === key ? 'active' : ''}`}
-                  onClick={() => updateParam('colorPalette', key)}
-                >
-                  <span className="palette-swatch" style={{ background: palette.swatch }} />
-                  <span>{palette.label}</span>
-                </button>
-              ))}
+              <h3>Capas ({layers.length})</h3>
+              <span className="hint">Arriba = final</span>
             </div>
 
-            {params.colorPalette === 'bw' && (
-              <div className="control-row">
-                <label>
-                  Umbral B&N <span>{params.bwThreshold}</span>
-                </label>
-                <input
-                  type="range"
-                  min="0"
-                  max="255"
-                  value={params.bwThreshold}
-                  onChange={(e) => updateParam('bwThreshold', Number(e.target.value))}
-                />
+            <div className="add-layer-bar">
+              <button type="button" className="add-btn" onClick={() => handleAddLayer('pixelSort')}>
+                + Sort
+              </button>
+              <button type="button" className="add-btn" onClick={() => handleAddLayer('colorPalette')}>
+                + Color
+              </button>
+              <button type="button" className="add-btn" onClick={() => handleAddLayer('bwThreshold')}>
+                + B&N
+              </button>
+              <button type="button" className="add-btn" onClick={() => handleAddLayer('glitch')}>
+                + Glitch
+              </button>
+            </div>
+
+            {layers.length === 0 ? (
+              <p className="hint" style={{ textAlign: 'center', padding: '10px 0' }}>
+                Sin capas activas (video original). Añade una capa arriba.
+              </p>
+            ) : (
+              <div className="layers-list">
+                {layers.map((layer, index) => {
+                  const isSelected = selectedLayer?.id === layer.id;
+                  return (
+                    <div
+                      key={layer.id}
+                      className={`layer-row ${isSelected ? 'selected' : ''} ${
+                        !layer.visible ? 'muted-layer' : ''
+                      }`}
+                      onClick={() => setSelectedLayerId(layer.id)}
+                    >
+                      <button
+                        type="button"
+                        className={`layer-icon-btn ${layer.visible ? 'on' : ''}`}
+                        title={layer.visible ? 'Ocultar capa' : 'Mostrar capa'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleLayerVisibility(layer.id);
+                        }}
+                      >
+                        {layer.visible ? '👁' : '🚫'}
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`layer-icon-btn ${layer.locked ? 'locked' : ''}`}
+                        title={layer.locked ? 'Desbloquear capa' : 'Bloquear capa'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleLayerLock(layer.id);
+                        }}
+                      >
+                        {layer.locked ? '🔒' : '🔓'}
+                      </button>
+
+                      <div className="layer-info">
+                        <span className="layer-name">{layer.name}</span>
+                        <span className="layer-meta">
+                          {LAYER_TYPE_LABELS[layer.type]} · Op {layer.opacity}% · Pot {layer.power}%
+                        </span>
+                      </div>
+
+                      <div className="layer-actions">
+                        <button
+                          type="button"
+                          className="layer-icon-btn"
+                          disabled={layer.locked || index === 0}
+                          title="Subir capa"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            moveLayer(layer.id, -1);
+                          }}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className="layer-icon-btn"
+                          disabled={layer.locked || index === layers.length - 1}
+                          title="Bajar capa"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            moveLayer(layer.id, 1);
+                          }}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          className="layer-icon-btn danger"
+                          disabled={layer.locked}
+                          title="Eliminar capa"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteLayer(layer.id);
+                          }}
+                        >
+                          🗑
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
+          </div>
 
-            {params.colorPalette === 'custom' && (
-              <div className="control-row custom-color-row">
-                <label htmlFor="customColorPicker">Color personalizado</label>
-                <input
-                  id="customColorPicker"
-                  type="color"
-                  className="color-picker"
-                  value={params.customColor}
-                  onChange={(e) => updateParam('customColor', e.target.value)}
-                />
+          {/* Selected Layer Inspector */}
+          {selectedLayer && (
+            <div className={`panel-section ${selectedLayer.locked ? 'locked-panel' : ''}`}>
+              <div className="section-header">
+                <h3>{selectedLayer.name}</h3>
+                {selectedLayer.locked && <span className="lock-pill">🔒 Bloqueada</span>}
               </div>
-            )}
 
-            {params.colorPalette !== 'none' && (
               <div className="control-row">
                 <label>
-                  Intensidad de Color <span>{params.colorIntensity}%</span>
+                  Transparencia / Opacidad <span>{selectedLayer.opacity}%</span>
                 </label>
                 <input
                   type="range"
                   min="0"
                   max="100"
-                  value={params.colorIntensity}
-                  onChange={(e) => updateParam('colorIntensity', Number(e.target.value))}
+                  disabled={selectedLayer.locked}
+                  value={selectedLayer.opacity}
+                  onChange={(e) => updateSelectedLayerField('opacity', Number(e.target.value))}
                 />
               </div>
-            )}
-          </div>
 
+              <div className="control-row">
+                <label>
+                  Potencia del Efecto <span>{selectedLayer.power}%</span>
+                </label>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  disabled={selectedLayer.locked}
+                  value={selectedLayer.power}
+                  onChange={(e) => updateSelectedLayerField('power', Number(e.target.value))}
+                />
+              </div>
+
+              {/* Type-specific controls */}
+              {selectedLayer.type === 'pixelSort' && (
+                <>
+                  <div className="control-row two-col">
+                    <div>
+                      <label>Dirección</label>
+                      <select
+                        disabled={selectedLayer.locked}
+                        value={selectedLayer.params.sortDir}
+                        onChange={(e) => updateSelectedLayerParam('sortDir', e.target.value)}
+                      >
+                        <option value="vertical">Vertical ↓</option>
+                        <option value="horizontal">Horizontal →</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label>Ordenar por</label>
+                      <select
+                        disabled={selectedLayer.locked}
+                        value={selectedLayer.params.sortMode}
+                        onChange={(e) => updateSelectedLayerParam('sortMode', e.target.value)}
+                      >
+                        <option value="brightness">Brillo</option>
+                        <option value="hue">Tono (Hue)</option>
+                        <option value="saturation">Saturación</option>
+                        <option value="red">Canal Rojo</option>
+                        <option value="blue">Canal Azul</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="control-row">
+                    <label>
+                      Umbral Mínimo <span>{selectedLayer.params.threshLow}</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="255"
+                      disabled={selectedLayer.locked}
+                      value={selectedLayer.params.threshLow}
+                      onChange={(e) => updateSelectedLayerParam('threshLow', Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="control-row">
+                    <label>
+                      Umbral Máximo <span>{selectedLayer.params.threshHigh}</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="255"
+                      disabled={selectedLayer.locked}
+                      value={selectedLayer.params.threshHigh}
+                      onChange={(e) => updateSelectedLayerParam('threshHigh', Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="control-row checkbox-row">
+                    <label htmlFor="layerSortReverse">Invertir orden</label>
+                    <input
+                      id="layerSortReverse"
+                      type="checkbox"
+                      disabled={selectedLayer.locked}
+                      checked={selectedLayer.params.sortReverse}
+                      onChange={(e) => updateSelectedLayerParam('sortReverse', e.target.checked)}
+                    />
+                  </div>
+                </>
+              )}
+
+              {selectedLayer.type === 'colorPalette' && (
+                <>
+                  <div className="palettes-grid">
+                    {Object.entries(COLOR_PALETTES).map(([key, palette]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={selectedLayer.locked}
+                        className={`palette-btn ${
+                          selectedLayer.params.colorPalette === key ? 'active' : ''
+                        }`}
+                        onClick={() => updateSelectedLayerParam('colorPalette', key)}
+                      >
+                        <span className="palette-swatch" style={{ background: palette.swatch }} />
+                        <span>{palette.label}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {selectedLayer.params.colorPalette === 'custom' && (
+                    <div className="control-row custom-color-row">
+                      <label htmlFor="customColorPicker">Color personalizado</label>
+                      <input
+                        id="customColorPicker"
+                        type="color"
+                        className="color-picker"
+                        disabled={selectedLayer.locked}
+                        value={selectedLayer.params.customColor}
+                        onChange={(e) => updateSelectedLayerParam('customColor', e.target.value)}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+
+              {selectedLayer.type === 'bwThreshold' && (
+                <div className="control-row">
+                  <label>
+                    Umbral B&N (Sin grises) <span>{selectedLayer.params.bwThreshold}</span>
+                  </label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="255"
+                    disabled={selectedLayer.locked}
+                    value={selectedLayer.params.bwThreshold}
+                    onChange={(e) => updateSelectedLayerParam('bwThreshold', Number(e.target.value))}
+                  />
+                </div>
+              )}
+
+              {selectedLayer.type === 'glitch' && (
+                <>
+                  <div className="control-row">
+                    <label>
+                      RGB Split (Aberración) <span>{selectedLayer.params.rgbSplit} px</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="50"
+                      disabled={selectedLayer.locked}
+                      value={selectedLayer.params.rgbSplit}
+                      onChange={(e) => updateSelectedLayerParam('rgbSplit', Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="control-row">
+                    <label>
+                      Desplazamiento de Líneas <span>{selectedLayer.params.sliceIntensity}%</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      disabled={selectedLayer.locked}
+                      value={selectedLayer.params.sliceIntensity}
+                      onChange={(e) =>
+                        updateSelectedLayerParam('sliceIntensity', Number(e.target.value))
+                      }
+                    />
+                  </div>
+
+                  <div className="control-row">
+                    <label>
+                      Bloques Glitch <span>{selectedLayer.params.blockGlitch}%</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      disabled={selectedLayer.locked}
+                      value={selectedLayer.params.blockGlitch}
+                      onChange={(e) => updateSelectedLayerParam('blockGlitch', Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="control-row">
+                    <label>
+                      Scanlines CRT <span>{selectedLayer.params.scanlines}%</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      disabled={selectedLayer.locked}
+                      value={selectedLayer.params.scanlines}
+                      onChange={(e) => updateSelectedLayerParam('scanlines', Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="control-row">
+                    <label>
+                      Posterización (Color){' '}
+                      <span>
+                        {selectedLayer.params.posterize === 0
+                          ? 'Off'
+                          : `${selectedLayer.params.posterize} niv.`}
+                      </span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="16"
+                      disabled={selectedLayer.locked}
+                      value={selectedLayer.params.posterize}
+                      onChange={(e) => updateSelectedLayerParam('posterize', Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="control-row">
+                    <label>
+                      Ruido / Grano <span>{selectedLayer.params.noise}%</span>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      disabled={selectedLayer.locked}
+                      value={selectedLayer.params.noise}
+                      onChange={(e) => updateSelectedLayerParam('noise', Number(e.target.value))}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Performance */}
           <div className="panel-section">
             <div className="section-header">
               <h3>Rendimiento</h3>
             </div>
             <div className="control-row">
               <label>
-                Escala de Proceso <span>{params.scale}%</span>
+                Escala de Proceso <span>{scale}%</span>
               </label>
               <input
                 type="range"
                 min="25"
                 max="100"
                 step="5"
-                value={params.scale}
-                onChange={(e) => updateParam('scale', Number(e.target.value))}
+                value={scale}
+                onChange={(e) => handleScaleChange(Number(e.target.value))}
               />
             </div>
-            <p className="hint">Bajar la escala acelera el Pixel Sorting en videos HD/4K.</p>
-          </div>
-
-          <div className="panel-section">
-            <div className="section-header">
-              <h3>Pixel Sorting</h3>
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={params.sortEnabled}
-                  onChange={(e) => updateParam('sortEnabled', e.target.checked)}
-                />
-                <span className="slider" />
-              </label>
-            </div>
-
-            <div className="control-row two-col">
-              <div>
-                <label>Dirección</label>
-                <select
-                  value={params.sortDir}
-                  onChange={(e) => updateParam('sortDir', e.target.value)}
-                >
-                  <option value="vertical">Vertical ↓</option>
-                  <option value="horizontal">Horizontal →</option>
-                </select>
-              </div>
-              <div>
-                <label>Ordenar por</label>
-                <select
-                  value={params.sortMode}
-                  onChange={(e) => updateParam('sortMode', e.target.value)}
-                >
-                  <option value="brightness">Brillo</option>
-                  <option value="hue">Tono (Hue)</option>
-                  <option value="saturation">Saturación</option>
-                  <option value="red">Canal Rojo</option>
-                  <option value="blue">Canal Azul</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="control-row">
-              <label>
-                Umbral Mínimo <span>{params.threshLow}</span>
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="255"
-                value={params.threshLow}
-                onChange={(e) => updateParam('threshLow', Number(e.target.value))}
-              />
-            </div>
-
-            <div className="control-row">
-              <label>
-                Umbral Máximo <span>{params.threshHigh}</span>
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="255"
-                value={params.threshHigh}
-                onChange={(e) => updateParam('threshHigh', Number(e.target.value))}
-              />
-            </div>
-
-            <div className="control-row">
-              <label>
-                Mezcla (Opacidad) <span>{params.sortMix}%</span>
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={params.sortMix}
-                onChange={(e) => updateParam('sortMix', Number(e.target.value))}
-              />
-            </div>
-
-            <div className="control-row checkbox-row">
-              <label htmlFor="sortReverse">Invertir orden</label>
-              <input
-                id="sortReverse"
-                type="checkbox"
-                checked={params.sortReverse}
-                onChange={(e) => updateParam('sortReverse', e.target.checked)}
-              />
-            </div>
-          </div>
-
-          <div className="panel-section">
-            <div className="section-header">
-              <h3>Glitch Art</h3>
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={params.glitchEnabled}
-                  onChange={(e) => updateParam('glitchEnabled', e.target.checked)}
-                />
-                <span className="slider" />
-              </label>
-            </div>
-
-            <div className="control-row">
-              <label>
-                RGB Split (Aberración) <span>{params.rgbSplit} px</span>
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="50"
-                value={params.rgbSplit}
-                onChange={(e) => updateParam('rgbSplit', Number(e.target.value))}
-              />
-            </div>
-
-            <div className="control-row">
-              <label>
-                Desplazamiento de Líneas <span>{params.sliceIntensity}%</span>
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={params.sliceIntensity}
-                onChange={(e) => updateParam('sliceIntensity', Number(e.target.value))}
-              />
-            </div>
-
-            <div className="control-row">
-              <label>
-                Bloques Glitch <span>{params.blockGlitch}%</span>
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={params.blockGlitch}
-                onChange={(e) => updateParam('blockGlitch', Number(e.target.value))}
-              />
-            </div>
-
-            <div className="control-row">
-              <label>
-                Scanlines CRT <span>{params.scanlines}%</span>
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={params.scanlines}
-                onChange={(e) => updateParam('scanlines', Number(e.target.value))}
-              />
-            </div>
-
-            <div className="control-row">
-              <label>
-                Posterización (Color){' '}
-                <span>{params.posterize === 0 ? 'Off' : `${params.posterize} niv.`}</span>
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="16"
-                value={params.posterize}
-                onChange={(e) => updateParam('posterize', Number(e.target.value))}
-              />
-            </div>
-
-            <div className="control-row">
-              <label>
-                Ruido / Grano <span>{params.noise}%</span>
-              </label>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={params.noise}
-                onChange={(e) => updateParam('noise', Number(e.target.value))}
-              />
-            </div>
+            <p className="hint">Bajar la escala acelera múltiples capas en videos HD/4K.</p>
           </div>
         </aside>
       </main>

@@ -1,14 +1,4 @@
 export const COLOR_PALETTES = {
-  none: {
-    label: 'Natural',
-    stops: null,
-    swatch: 'linear-gradient(135deg, #444 0%, #999 100%)',
-  },
-  bw: {
-    label: 'B&N',
-    stops: 'threshold',
-    swatch: 'linear-gradient(135deg, #000 50%, #fff 50%)',
-  },
   yellow: {
     label: 'Amarillo',
     stops: [
@@ -79,142 +69,161 @@ export const COLOR_PALETTES = {
   },
 };
 
-export const DEFAULT_PARAMS = {
-  scale: 65,
-  colorPalette: 'none',
-  customColor: '#ffd60a',
-  bwThreshold: 128,
-  colorIntensity: 85,
-  sortEnabled: true,
-  sortDir: 'vertical',
-  sortMode: 'brightness',
-  threshLow: 65,
-  threshHigh: 225,
-  sortMix: 100,
-  sortReverse: false,
-  glitchEnabled: true,
-  rgbSplit: 6,
-  sliceIntensity: 5,
-  blockGlitch: 0,
-  scanlines: 10,
-  posterize: 0,
-  noise: 5,
-};
+let layerCounter = 1;
+
+export function createLayer(type, overrides = {}) {
+  const id = `layer-${Date.now()}-${layerCounter++}`;
+  const defaults = {
+    pixelSort: {
+      name: 'Pixel Sorting',
+      params: {
+        sortDir: 'vertical',
+        sortMode: 'brightness',
+        threshLow: 65,
+        threshHigh: 225,
+        sortReverse: false,
+      },
+    },
+    colorPalette: {
+      name: 'Paleta de Color',
+      params: {
+        colorPalette: 'yellow',
+        customColor: '#ffd60a',
+      },
+    },
+    bwThreshold: {
+      name: 'Umbral B&N',
+      params: {
+        bwThreshold: 128,
+      },
+    },
+    glitch: {
+      name: 'Glitch Art',
+      params: {
+        rgbSplit: 12,
+        sliceIntensity: 25,
+        blockGlitch: 15,
+        scanlines: 20,
+        posterize: 0,
+        noise: 10,
+      },
+    },
+  };
+
+  const base = defaults[type] || defaults.glitch;
+  return {
+    id,
+    type,
+    name: overrides.name || base.name,
+    visible: overrides.visible ?? true,
+    locked: overrides.locked ?? false,
+    opacity: overrides.opacity ?? 100,
+    power: overrides.power ?? 100,
+    params: {
+      ...base.params,
+      ...(overrides.params || {}),
+    },
+  };
+}
 
 export const PRESETS = {
   clean: {
     label: 'Original',
-    params: {
-      colorPalette: 'none',
-      sortEnabled: false,
-      glitchEnabled: false,
-      rgbSplit: 0,
-      sliceIntensity: 0,
-      blockGlitch: 0,
-      scanlines: 0,
-      posterize: 0,
-      noise: 0,
-    },
+    buildLayers: () => [],
   },
   melting: {
     label: 'Melting Light',
-    params: {
-      sortEnabled: true,
-      sortDir: 'vertical',
-      sortMode: 'brightness',
-      threshLow: 65,
-      threshHigh: 225,
-      sortMix: 100,
-      sortReverse: false,
-      glitchEnabled: true,
-      rgbSplit: 6,
-      sliceIntensity: 5,
-      blockGlitch: 0,
-      scanlines: 10,
-      posterize: 0,
-      noise: 5,
-    },
+    buildLayers: () => [
+      createLayer('glitch', {
+        name: 'Glitch Sutil',
+        power: 50,
+        params: { rgbSplit: 8, sliceIntensity: 10, blockGlitch: 0, scanlines: 15, posterize: 0, noise: 8 },
+      }),
+      createLayer('pixelSort', {
+        name: 'Pixel Sorting',
+        power: 100,
+        params: { sortDir: 'vertical', sortMode: 'brightness', threshLow: 65, threshHigh: 225, sortReverse: false },
+      }),
+    ],
   },
   cyberpunk: {
     label: 'Cyberpunk',
-    params: {
-      colorPalette: 'cyber',
-      colorIntensity: 80,
-      sortEnabled: true,
-      sortDir: 'horizontal',
-      sortMode: 'saturation',
-      threshLow: 90,
-      threshHigh: 240,
-      sortMix: 75,
-      sortReverse: false,
-      glitchEnabled: true,
-      rgbSplit: 18,
-      sliceIntensity: 45,
-      blockGlitch: 30,
-      scanlines: 35,
-      posterize: 0,
-      noise: 12,
-    },
+    buildLayers: () => [
+      createLayer('glitch', {
+        name: 'Glitch Cyber',
+        power: 100,
+        params: { rgbSplit: 18, sliceIntensity: 45, blockGlitch: 30, scanlines: 35, posterize: 0, noise: 12 },
+      }),
+      createLayer('colorPalette', {
+        name: 'Color Cyber',
+        opacity: 80,
+        power: 100,
+        params: { colorPalette: 'cyber', customColor: '#00f0b5' },
+      }),
+      createLayer('pixelSort', {
+        name: 'Sort Saturación',
+        opacity: 75,
+        power: 100,
+        params: { sortDir: 'horizontal', sortMode: 'saturation', threshLow: 90, threshHigh: 240, sortReverse: false },
+      }),
+    ],
   },
   vhs: {
     label: 'VHS Decay',
-    params: {
-      sortEnabled: true,
-      sortDir: 'horizontal',
-      sortMode: 'brightness',
-      threshLow: 110,
-      threshHigh: 210,
-      sortMix: 60,
-      sortReverse: true,
-      glitchEnabled: true,
-      rgbSplit: 12,
-      sliceIntensity: 60,
-      blockGlitch: 20,
-      scanlines: 55,
-      posterize: 0,
-      noise: 35,
-    },
+    buildLayers: () => [
+      createLayer('glitch', {
+        name: 'Ruido VHS',
+        power: 100,
+        params: { rgbSplit: 12, sliceIntensity: 60, blockGlitch: 20, scanlines: 55, posterize: 0, noise: 35 },
+      }),
+      createLayer('pixelSort', {
+        name: 'Sort Horizontal',
+        opacity: 60,
+        power: 100,
+        params: { sortDir: 'horizontal', sortMode: 'brightness', threshLow: 110, threshHigh: 210, sortReverse: true },
+      }),
+    ],
   },
   acid: {
     label: 'Neon Acid',
-    params: {
-      colorPalette: 'pink',
-      colorIntensity: 75,
-      sortEnabled: true,
-      sortDir: 'vertical',
-      sortMode: 'hue',
-      threshLow: 40,
-      threshHigh: 230,
-      sortMix: 100,
-      sortReverse: false,
-      glitchEnabled: true,
-      rgbSplit: 26,
-      sliceIntensity: 30,
-      blockGlitch: 25,
-      scanlines: 15,
-      posterize: 6,
-      noise: 10,
-    },
+    buildLayers: () => [
+      createLayer('glitch', {
+        name: 'Glitch Ácido',
+        power: 100,
+        params: { rgbSplit: 26, sliceIntensity: 30, blockGlitch: 25, scanlines: 15, posterize: 6, noise: 10 },
+      }),
+      createLayer('colorPalette', {
+        name: 'Rosado Neón',
+        opacity: 75,
+        power: 100,
+        params: { colorPalette: 'pink', customColor: '#ff3e96' },
+      }),
+      createLayer('pixelSort', {
+        name: 'Sort Tono',
+        power: 100,
+        params: { sortDir: 'vertical', sortMode: 'hue', threshLow: 40, threshHigh: 230, sortReverse: false },
+      }),
+    ],
   },
-  monosort: {
-    label: 'Solar Sort',
-    params: {
-      colorPalette: 'yellow',
-      colorIntensity: 90,
-      sortEnabled: true,
-      sortDir: 'vertical',
-      sortMode: 'brightness',
-      threshLow: 30,
-      threshHigh: 235,
-      sortMix: 100,
-      sortReverse: true,
-      glitchEnabled: true,
-      rgbSplit: 0,
-      sliceIntensity: 10,
-      blockGlitch: 10,
-      scanlines: 30,
-      posterize: 4,
-      noise: 20,
-    },
+  bnGlitch: {
+    label: 'B&N Glitch',
+    buildLayers: () => [
+      createLayer('bwThreshold', {
+        name: 'Umbral B&N',
+        opacity: 100,
+        power: 100,
+        params: { bwThreshold: 128 },
+      }),
+      createLayer('glitch', {
+        name: 'Glitch Blanco/Negro',
+        power: 75,
+        params: { rgbSplit: 0, sliceIntensity: 40, blockGlitch: 25, scanlines: 0, posterize: 0, noise: 15 },
+      }),
+      createLayer('pixelSort', {
+        name: 'Sort Vertical',
+        power: 100,
+        params: { sortDir: 'vertical', sortMode: 'brightness', threshLow: 40, threshHigh: 230, sortReverse: true },
+      }),
+    ],
   },
 };

@@ -7,8 +7,8 @@ function hexToRgb(hex) {
 }
 
 /**
- * Reusable buffer engine for real-time Pixel Sorting (O(n) counting sort),
- * Duotone/Color Palette LUT grading, and Glitch Art effects on ImageData.
+ * Reusable buffer engine for Krita-style layered Pixel Sorting (O(n) counting sort),
+ * Duotone/Color Palette LUT grading, 1-bit B&N Threshold, and Glitch Art effects.
  */
 export class PixelProcessor {
   constructor() {
@@ -19,9 +19,26 @@ export class PixelProcessor {
     this.sortedSpan = new Uint32Array(0);
     this.origBuffer = new Uint8ClampedArray(0);
     this.workBuffer = new Uint8ClampedArray(0);
+    this.layerInputBuffer = new Uint8ClampedArray(0);
     this.counts = new Int32Array(256);
     this.colorLut = new Uint8Array(256 * 3);
     this.lastPaletteKey = '';
+  }
+
+  resize(width, height) {
+    if (this.width === width && this.height === height) return;
+    this.width = width;
+    this.height = height;
+
+    const maxDim = Math.max(width, height);
+    this.spanPixels = new Uint32Array(maxDim);
+    this.spanKeys = new Uint8Array(maxDim);
+    this.sortedSpan = new Uint32Array(maxDim);
+
+    const byteLen = width * height * 4;
+    this.origBuffer = new Uint8ClampedArray(byteLen);
+    this.workBuffer = new Uint8ClampedArray(byteLen);
+    this.layerInputBuffer = new Uint8ClampedArray(byteLen);
   }
 
   buildColorLut(paletteId, customHex, bwThreshold = 128) {
@@ -32,10 +49,7 @@ export class PixelProcessor {
     if (this.lastPaletteKey === cacheKey) return;
     this.lastPaletteKey = cacheKey;
 
-    const palette = COLOR_PALETTES[paletteId];
-    if (!palette || !palette.stops) return;
-
-    if (palette.stops === 'threshold') {
+    if (paletteId === 'bw') {
       for (let i = 0; i < 256; i++) {
         const val = i >= bwThreshold ? 255 : 0;
         const outIdx = i * 3;
@@ -45,6 +59,9 @@ export class PixelProcessor {
       }
       return;
     }
+
+    const palette = COLOR_PALETTES[paletteId];
+    if (!palette || !palette.stops) return;
 
     let stops;
     if (palette.stops === 'custom') {
@@ -78,13 +95,11 @@ export class PixelProcessor {
     }
   }
 
-  applyColorPalette(data, params) {
-    if (!params.colorPalette || params.colorPalette === 'none' || params.colorIntensity <= 0) {
-      return;
-    }
+  applyColorLut(data, paletteId, customColor, bwThreshold, power) {
+    if (power <= 0) return;
 
-    this.buildColorLut(params.colorPalette, params.customColor, params.bwThreshold);
-    const mix = params.colorIntensity / 100;
+    this.buildColorLut(paletteId, customColor, bwThreshold);
+    const mix = power / 100;
     const invMix = 1 - mix;
     const lut = this.colorLut;
     const len = data.length;
@@ -106,21 +121,6 @@ export class PixelProcessor {
         data[i + 2] = b * invMix + lut[lutIdx + 2] * mix;
       }
     }
-  }
-
-  resize(width, height) {
-    if (this.width === width && this.height === height) return;
-    this.width = width;
-    this.height = height;
-
-    const maxDim = Math.max(width, height);
-    this.spanPixels = new Uint32Array(maxDim);
-    this.spanKeys = new Uint8Array(maxDim);
-    this.sortedSpan = new Uint32Array(maxDim);
-
-    const byteLen = width * height * 4;
-    this.origBuffer = new Uint8ClampedArray(byteLen);
-    this.workBuffer = new Uint8ClampedArray(byteLen);
   }
 
   getPixelKey(r, g, b, mode) {
@@ -187,12 +187,12 @@ export class PixelProcessor {
     }
   }
 
-  applyPixelSorting(data, w, h, params) {
+  applyPixelSorting(data, w, h, params, power) {
     const low = Math.min(params.threshLow, params.threshHigh);
     const high = Math.max(params.threshLow, params.threshHigh);
     const mode = params.sortMode;
     const rev = params.sortReverse;
-    const mix = params.sortMix / 100;
+    const mix = power / 100;
 
     if (mix < 1) {
       this.origBuffer.set(data);
@@ -256,7 +256,10 @@ export class PixelProcessor {
     }
   }
 
-  applyGlitchEffects(data, w, h, params) {
+  applyGlitchEffects(data, w, h, params, power) {
+    const pScale = power / 100;
+    if (pScale <= 0) return;
+
     if (params.posterize > 1) {
       const step = 255 / (params.posterize - 1);
       const len = data.length;
@@ -267,24 +270,25 @@ export class PixelProcessor {
       }
     }
 
-    if (params.rgbSplit > 0) {
-      const shift = params.rgbSplit;
+    const rgbShift = Math.round(params.rgbSplit * pScale);
+    if (rgbShift > 0) {
       this.workBuffer.set(data);
       for (let y = 0; y < h; y++) {
         const row = y * w;
         for (let x = 0; x < w; x++) {
           const dst = (row + x) * 4;
-          const rx = Math.min(w - 1, Math.max(0, x - shift));
-          const bx = Math.min(w - 1, Math.max(0, x + shift));
+          const rx = Math.min(w - 1, Math.max(0, x - rgbShift));
+          const bx = Math.min(w - 1, Math.max(0, x + rgbShift));
           data[dst] = this.workBuffer[(row + rx) * 4];
           data[dst + 2] = this.workBuffer[(row + bx) * 4 + 2];
         }
       }
     }
 
-    if (params.sliceIntensity > 0) {
-      const numSlices = Math.floor((params.sliceIntensity / 100) * 18);
-      const maxShift = Math.floor((params.sliceIntensity / 100) * (w * 0.18));
+    const sliceIntensity = params.sliceIntensity * pScale;
+    if (sliceIntensity > 0) {
+      const numSlices = Math.floor((sliceIntensity / 100) * 18);
+      const maxShift = Math.floor((sliceIntensity / 100) * (w * 0.18));
       this.workBuffer.set(data);
 
       for (let s = 0; s < numSlices; s++) {
@@ -308,8 +312,9 @@ export class PixelProcessor {
       }
     }
 
-    if (params.blockGlitch > 0) {
-      const numBlocks = Math.floor((params.blockGlitch / 100) * 14);
+    const blockGlitch = params.blockGlitch * pScale;
+    if (blockGlitch > 0) {
+      const numBlocks = Math.floor((blockGlitch / 100) * 14);
       this.workBuffer.set(data);
       for (let b = 0; b < numBlocks; b++) {
         if (Math.random() > 0.55) continue;
@@ -334,12 +339,14 @@ export class PixelProcessor {
       }
     }
 
-    if (params.scanlines > 0 || params.noise > 0) {
-      const scanFactor = 1 - (params.scanlines / 100) * 0.65;
-      const noiseAmp = (params.noise / 100) * 70;
+    const scanlines = params.scanlines * pScale;
+    const noise = params.noise * pScale;
+    if (scanlines > 0 || noise > 0) {
+      const scanFactor = 1 - (scanlines / 100) * 0.65;
+      const noiseAmp = (noise / 100) * 70;
 
       for (let y = 0; y < h; y++) {
-        const isDarkLine = params.scanlines > 0 && (y & 1) === 1;
+        const isDarkLine = scanlines > 0 && (y & 1) === 1;
         const row = y * w;
         for (let x = 0; x < w; x++) {
           const i = (row + x) * 4;
@@ -368,21 +375,57 @@ export class PixelProcessor {
     }
   }
 
-  process(imageData, params) {
+  /**
+   * Processes layers bottom-to-top (last item in array = base, index 0 = top layer).
+   */
+  process(imageData, layers) {
     const { data, width, height } = imageData;
     this.resize(width, height);
 
-    if (params.sortEnabled) {
-      this.applyPixelSorting(data, width, height, params);
-    }
-    if (params.colorPalette !== 'bw') {
-      this.applyColorPalette(data, params);
-    }
-    if (params.glitchEnabled) {
-      this.applyGlitchEffects(data, width, height, params);
-    }
-    if (params.colorPalette === 'bw') {
-      this.applyColorPalette(data, params);
+    if (!Array.isArray(layers) || layers.length === 0) return;
+
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const layer = layers[i];
+      if (!layer.visible || layer.opacity <= 0 || layer.power <= 0) continue;
+
+      const needsOpacityBlend = layer.opacity < 100;
+      if (needsOpacityBlend) {
+        this.layerInputBuffer.set(data);
+      }
+
+      switch (layer.type) {
+        case 'pixelSort':
+          this.applyPixelSorting(data, width, height, layer.params, layer.power);
+          break;
+        case 'colorPalette':
+          this.applyColorLut(
+            data,
+            layer.params.colorPalette,
+            layer.params.customColor,
+            128,
+            layer.power
+          );
+          break;
+        case 'bwThreshold':
+          this.applyColorLut(data, 'bw', '#000000', layer.params.bwThreshold, layer.power);
+          break;
+        case 'glitch':
+          this.applyGlitchEffects(data, width, height, layer.params, layer.power);
+          break;
+        default:
+          break;
+      }
+
+      if (needsOpacityBlend) {
+        const alpha = layer.opacity / 100;
+        const invAlpha = 1 - alpha;
+        const len = data.length;
+        for (let p = 0; p < len; p += 4) {
+          data[p] = this.layerInputBuffer[p] * invAlpha + data[p] * alpha;
+          data[p + 1] = this.layerInputBuffer[p + 1] * invAlpha + data[p + 1] * alpha;
+          data[p + 2] = this.layerInputBuffer[p + 2] * invAlpha + data[p + 2] * alpha;
+        }
+      }
     }
   }
 }
