@@ -4,6 +4,14 @@ export const COLOR_PALETTES = {
     stops: null,
     swatch: 'linear-gradient(135deg, #444 0%, #999 100%)',
   },
+  bw: {
+    label: 'B&N',
+    stops: [
+      [0, 0, 0],
+      [255, 255, 255],
+    ],
+    swatch: 'linear-gradient(135deg, #000 0%, #fff 100%)',
+  },
   yellow: {
     label: 'Amarillo',
     stops: [
