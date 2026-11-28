@@ -6,11 +6,8 @@ export const COLOR_PALETTES = {
   },
   bw: {
     label: 'B&N',
-    stops: [
-      [0, 0, 0],
-      [255, 255, 255],
-    ],
-    swatch: 'linear-gradient(135deg, #000 0%, #fff 100%)',
+    stops: 'threshold',
+    swatch: 'linear-gradient(135deg, #000 50%, #fff 50%)',
   },
   yellow: {
     label: 'Amarillo',
@@ -86,6 +83,7 @@ export const DEFAULT_PARAMS = {
   scale: 65,
   colorPalette: 'none',
   customColor: '#ffd60a',
+  bwThreshold: 128,
   colorIntensity: 85,
   sortEnabled: true,
   sortDir: 'vertical',

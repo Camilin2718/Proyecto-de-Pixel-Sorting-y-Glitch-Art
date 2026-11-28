@@ -445,6 +445,21 @@ export default function App() {
               ))}
             </div>
 
+            {params.colorPalette === 'bw' && (
+              <div className="control-row">
+                <label>
+                  Umbral B&N <span>{params.bwThreshold}</span>
+                </label>
+                <input
+                  type="range"
+                  min="0"
+                  max="255"
+                  value={params.bwThreshold}
+                  onChange={(e) => updateParam('bwThreshold', Number(e.target.value))}
+                />
+              </div>
+            )}
+
             {params.colorPalette === 'custom' && (
               <div className="control-row custom-color-row">
                 <label htmlFor="customColorPicker">Color personalizado</label>

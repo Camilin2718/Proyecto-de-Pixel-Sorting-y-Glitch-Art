@@ -24,13 +24,27 @@ export class PixelProcessor {
     this.lastPaletteKey = '';
   }
 
-  buildColorLut(paletteId, customHex) {
-    const cacheKey = paletteId === 'custom' ? `custom:${customHex}` : paletteId;
+  buildColorLut(paletteId, customHex, bwThreshold = 128) {
+    let cacheKey = paletteId;
+    if (paletteId === 'custom') cacheKey = `custom:${customHex}`;
+    else if (paletteId === 'bw') cacheKey = `bw:${bwThreshold}`;
+
     if (this.lastPaletteKey === cacheKey) return;
     this.lastPaletteKey = cacheKey;
 
     const palette = COLOR_PALETTES[paletteId];
     if (!palette || !palette.stops) return;
+
+    if (palette.stops === 'threshold') {
+      for (let i = 0; i < 256; i++) {
+        const val = i >= bwThreshold ? 255 : 0;
+        const outIdx = i * 3;
+        this.colorLut[outIdx] = val;
+        this.colorLut[outIdx + 1] = val;
+        this.colorLut[outIdx + 2] = val;
+      }
+      return;
+    }
 
     let stops;
     if (palette.stops === 'custom') {
@@ -69,7 +83,7 @@ export class PixelProcessor {
       return;
     }
 
-    this.buildColorLut(params.colorPalette, params.customColor);
+    this.buildColorLut(params.colorPalette, params.customColor, params.bwThreshold);
     const mix = params.colorIntensity / 100;
     const invMix = 1 - mix;
     const lut = this.colorLut;
